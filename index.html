@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>XAU · XAG Chart (test)</title>
+<meta name="claude:search" content="A test chart for gold and silver with candlesticks, drawing tools, moving average, replay and settings. Prices are made-up sample data. A small toolbar sits at the bottom, similar to a mobile trading chart.">
+<style>
+:root{box-sizing:border-box;--bg:#e6e6e6;--bar:#fff;--fg:#111;--on:#f2a93b;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bar:#1c1f27;--fg:#eee}}
+:root[data-theme="dark"]{--bar:#1c1f27;--fg:#eee}
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;background:var(--bar);color:var(--fg);font:12px system-ui,sans-serif}
+#chart{flex:2;min-height:0}#chart2{flex:1;min-height:0;border-top:1px solid #8886}#chart2[hidden]{display:none}
+nav{display:flex;gap:2px;padding:3px;overflow-x:auto;align-items:center}
+button,select{font:inherit;color:inherit;background:var(--bar);border:0;border-radius:6px;min-width:30px;height:30px;padding:0 6px;flex:none}
+button.on{background:var(--on);color:#111}
+#chart{position:relative}svg.draw{position:absolute;left:0;top:0;z-index:3;pointer-events:none;overflow:hidden}.ln{stroke:#3b4a75;stroke-width:1.5}.knob{fill:#fff;stroke:#2962ff;stroke-width:2.5}.box{fill:#59617a33;stroke:#3b4a75;pointer-events:all;touch-action:none}.hit{fill:transparent;pointer-events:all;touch-action:none;cursor:pointer}.wide{stroke:transparent;stroke-width:18;pointer-events:stroke}
+#tools{position:absolute;top:26px;left:4px;z-index:5;display:flex;gap:4px;align-items:center;background:var(--bar);border-radius:10px;padding:4px 6px;box-shadow:0 3px 14px #0004}#tools[hidden]{display:none}#tools input[type=color]{width:22px;height:22px;border:0;padding:0;background:none}#dx{width:64px;font:16px system-ui}
+#note{font-size:10px;display:flex;justify-content:space-between;gap:8px;padding:0 8px 2px}#note span{opacity:.6}
+#set{position:fixed;right:8px;bottom:calc(56px + env(safe-area-inset-bottom,0px));background:var(--bar);border-radius:10px;padding:10px 12px;box-shadow:0 4px 18px #0005;display:grid;gap:8px}
+#set[hidden]{display:none}
+#set label{display:flex;justify-content:space-between;gap:16px;align-items:center}
+a{color:inherit}
+</style>
+</head>
+<body>
+<div id="chart"></div>
+<div id="chart2" hidden></div>
+<nav>
+<select id="sym" aria-label="Market" autocomplete="off" hidden><option>XAUUSD</option><option>XAGUSD</option></select>
+<select id="tf" aria-label="Timeframe"><option value="1">1m</option><option value="5" selected>5m</option><option value="15">15m</option><option value="60">1H</option><option value="240">4H</option><option value="1440">1D</option></select>
+<button id="hline" aria-label="បន្ទាត់ផ្តេក">―</button>
+<button id="trend" aria-label="Trendline">╱</button>
+<button id="rect" aria-label="Rectangle">▭</button>
+<button id="undo" aria-label="លុបគូរចុងក្រោយ">↶</button>
+<button id="cvd">CVD</button>
+<button id="cmp">XAU/XAG</button>
+<button id="gear" aria-label="Setting">⚙️</button>
+</nav>
+<div id="note"><b>Dax.w</b><span>តម្លៃសាកល្បង មិនមែនតម្លៃ FXCM ពិតទេ</span></div>
+<div id="tools" hidden>
+<label aria-label="ពណ៌បន្ទាត់">✏️<input type="color" id="dc" value="#e35d65"></label>
+<label aria-label="ពណ៌អក្សរ">T<input type="color" id="dtc" value="#000000"></label>
+<input id="dx" placeholder="Text" aria-label="Text">
+<button id="dw">1px</button>
+<button id="ds" aria-label="Line style">┄</button>
+<button id="flat" aria-label="Straighten">∠ 0°</button>
+<button id="del" aria-label="Delete">🗑</button>
+</div>
+<div id="set" hidden>
+<label>ទៀនឡើង<input type="color" id="up" value="#59617a"></label>
+<label>ទៀនចុះ<input type="color" id="down" value="#000000"></label>
+<label>ផ្ទៃ<input type="color" id="back" value="#e6e6e6"></label>
+<label>Grid<input type="checkbox" id="grid"></label>
+<label>បន្ទាត់តម្លៃ<input type="checkbox" id="last" checked></label>
+<label>ម៉ោង<select id="tz"><option value="7">កម្ពុជា</option><option value="0">UTC</option></select></label>
+<a href="https://www.tradingview.com/" target="_blank" rel="noopener">Charts by TradingView</a>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+if (!window.LightweightCharts) $('chart').textContent = 'ក្រាហ្វផ្ទុកមិនបាន។ សូមពិនិត្យអ៊ីនធឺណិត។';
+const chart = LightweightCharts.createChart($('chart'), {autoSize:true, timeScale:{timeVisible:true}});
+let series, cvd, mark, markC, data = [], draws = {}, mode = null, first = null, cvdOn = true, chart2 = null, series2 = null, syncing = false;
+
+try { const s = JSON.parse(localStorage.getItem('set')) || {}; for (const k in s) { const e = $(k); if (e) e.type === 'checkbox' ? e.checked = s[k] : e.value = s[k]; } } catch {}
+
+function sample(sym = $('sym').value) {
+  const gold = sym === 'XAUUSD', step = +$('tf').value;
+  let seed = (gold ? 11 : 29) + step, p = gold ? 3880 : 47;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const size = (gold ? 1.2 : .03) * Math.sqrt(step), end = Math.floor(Date.UTC(2026,11,24,20) / 1000);
+  return Array.from({length:400}, (_, i) => {
+    const open = p, close = p = open + (rnd() - .5) * size * 3;
+    return {time: end - (399 - i) * step * 60, open, close, high: Math.max(open,close) + rnd()*size, low: Math.min(open,close) - rnd()*size};
+  });
+}
+const local = b => ({...b, time: b.time + $('tz').value * 3600});
+const key = () => $('sym').value + $('tf').value;
+
+const other = () => $('sym').value === 'XAUUSD' ? 'XAGUSD' : 'XAUUSD';
+function paint() {
+  series.setData(data.map(local));
+  let sum = 0;
+  const c = data.map(b => sum += Math.round((b.close - b.open) / (b.high - b.low || 1) * 1000));
+  cvd.setData(cvdOn ? data.map((b, i) => { const o = i ? c[i-1] : 0; return {time: local(b).time, open: o, close: c[i], high: Math.max(o, c[i]), low: Math.min(o, c[i])}; }) : []);
+  let found = null;
+  if (cvdOn) for (const [k, dir] of [['high', 1], ['low', -1]]) {
+    const piv = [];
+    data.forEach((b, i) => { if (i > 4 && i < data.length - 5 && data.slice(i-5, i+6).every(x => dir * (b[k] - x[k]) >= 0)) piv.push(i); });
+    for (let j = piv.length - 1; j > 0; j--) {
+      const a = piv[j-1], b = piv[j];
+      if ((data[b][k] - data[a][k]) * (c[b] - c[a]) < 0) { if (!found || b > found.b) found = {a, b, k}; break; }
+    }
+  }
+  const two = f => found ? [found.a, found.b].map(i => ({time: local(data[i]).time, value: f(i)})) : [];
+  mark.setData([]);
+  markC.setData([]);
+}
+function compare() {
+  if (!chart2) return;
+  if (series2) chart2.removeSeries(series2);
+  const d = other() === 'XAUUSD' ? 2 : 3;
+  series2 = chart2.addCandlestickSeries({upColor:$('up').value, downColor:$('down').value, wickUpColor:$('down').value, wickDownColor:$('down').value, borderUpColor:$('down').value, borderDownColor:$('down').value, title:other(), priceFormat:{type:'price', precision:d, minMove:10 ** -d}});
+  series2.setData(sample(other()).map(local));
+  chart2.applyOptions(chart.options().layout ? {layout:chart.options().layout, grid:chart.options().grid} : {});
+  const r = chart.timeScale().getVisibleLogicalRange();
+  if (r) chart2.timeScale().setVisibleLogicalRange(r);
+}
+function sync(from, to) {
+  from.timeScale().subscribeVisibleLogicalRangeChange(r => {
+    if (!r || syncing || $('chart2').hidden) return;
+    syncing = true; to().timeScale().setVisibleLogicalRange(r); syncing = false;
+  });
+}
+let extra = [];
+function render() {
+  if (series) [series, cvd, mark, markC, ...extra].forEach(s => chart.removeSeries(s));
+  extra = [];
+  const up = $('up').value, down = $('down').value, digits = $('sym').value === 'XAUUSD' ? 2 : 3;
+  const common = {priceFormat:{type:'price', precision:digits, minMove:10 ** -digits}, priceLineVisible:$('last').checked};
+  series = chart.addCandlestickSeries({...common, upColor:up, downColor:down, wickUpColor:down, wickDownColor:down, borderUpColor:down, borderDownColor:down});
+  const quiet = {priceLineVisible:false, lastValueVisible:false};
+  cvd = chart.addCandlestickSeries({...quiet, upColor:up, downColor:down, wickUpColor:down, wickDownColor:down, borderUpColor:down, borderDownColor:down, priceScaleId:'cvd', title:'CVD'});
+  markC = chart.addLineSeries({...quiet, color:'#d9532c', lineWidth:3, priceScaleId:'cvd'});
+  mark = chart.addLineSeries({...quiet, color:'#d9532c', lineWidth:3});
+  chart.priceScale('cvd').applyOptions({scaleMargins:{top:.75, bottom:0}});
+  chart.priceScale('right').applyOptions({scaleMargins:{top:.05, bottom: cvdOn ? .28 : .05}});
+  const g = {visible:$('grid').checked, color:'#8884'};
+  const c = $('back').value, dark = parseInt(c.slice(1,3),16) + parseInt(c.slice(3,5),16) + parseInt(c.slice(5),16) < 384;
+  chart.applyOptions({layout:{background:{color:c}, textColor: dark ? '#ddd' : '#111', attributionLogo:false, fontSize:9}, grid:{vertLines:g, horzLines:g}});
+  data = sample();
+  paint();
+  compare();
+}
+function setMode(m) {
+  mode = mode === m ? null : m; first = null; 
+  $('hline').classList.toggle('on', mode === 'hline');
+  $('trend').classList.toggle('on', mode === 'trend');
+  $('rect').classList.toggle('on', mode === 'rect');
+}
+let sel = null;
+const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+svg.setAttribute('class', 'draw'); $('chart').appendChild(svg);
+const at = (x, y) => ({l: chart.timeScale().coordinateToLogical(x), p: series.coordinateToPrice(y)});
+const xy = q => ({x: chart.timeScale().logicalToCoordinate(q.l), y: series.priceToCoordinate(q.p)});
+chart.subscribeClick(e => {
+  if (!mode) { sel = null; return; }
+  if (!e.point) return;
+  const q = at(e.point.x, e.point.y), list = draws[key()] ||= [];
+  if (mode === 'hline') list.push({t:'ray', a:q});
+  else if (!first) { first = q; return; }
+  else list.push({t: mode, a:first, b:q});
+  sel = null;
+  setMode(mode);
+});
+const tag = (box, css) => { const t = document.createElement('div'); t.style.cssText = 'position:absolute;left:6px;z-index:4;pointer-events:none;font:bold 11px system-ui;padding:1px 5px;border-radius:4px;background:#f2a93b;color:#111;' + css; $(box).appendChild(t); return t; };
+const tMain = tag('chart', 'top:4px'), tCvd = tag('chart', 'top:74%'), tOther = tag('chart2', 'top:4px');
+const names = {XAUUSD:'XAUUSD (Gold)', XAGUSD:'XAGUSD (Silver)'};
+const bar = $('tools'); $('chart').appendChild(bar);
+$('dc').oninput = e => sel.c = e.target.value;
+$('dtc').oninput = e => sel.tc = e.target.value;
+$('dx').oninput = e => sel.x = e.target.value;
+$('dw').onclick = () => { sel.w = (sel.w || 1) % 4 + 1; $('dw').textContent = sel.w + 'px'; };
+$('ds').onclick = () => sel.s = ((sel.s || 0) + 1) % 3;
+$('flat').onclick = () => { if (sel.t === 'trend') sel.b.p = sel.a.p; };
+$('del').onclick = () => { const l = draws[key()]; l.splice(l.indexOf(sel), 1); sel = null; };
+let shown = '';
+(function frame() {
+  requestAnimationFrame(frame);
+  tMain.textContent = names[$('sym').value];
+  tOther.textContent = names[other()];
+  tCvd.textContent = 'CVD';
+  tCvd.hidden = !cvdOn;
+  const w = chart.timeScale().width(), ht = $('chart').clientHeight - chart.timeScale().height();
+  const dot = (q, i, k) => draws[key()][i] !== sel ? '' : `<circle cx="${q.x}" cy="${q.y}" r="7" class="knob"/><circle cx="${q.x}" cy="${q.y}" r="16" class="hit" data-i="${i}" data-k="${k}"/>`;
+  const esc = t => t.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);
+  const look = d => `stroke:${d.c || '#e35d65'};stroke-width:${d.w || 1};stroke-dasharray:${['none','6 4','2 3'][d.s || 0]}`;
+  const ln = (a, x2, y2, i) => `<line x1="${a.x}" y1="${a.y}" x2="${x2}" y2="${y2}" style="${look(draws[key()][i])}"/><line x1="${a.x}" y1="${a.y}" x2="${x2}" y2="${y2}" class="hit wide" data-i="${i}" data-k="m"/>`;
+  let out = (draws[key()] || []).map((d, i) => {
+    const a = xy(d.a);
+    const note = d.x ? `<text x="${a.x}" y="${a.y - 8}" style="font:12px system-ui;fill:${d.tc || '#000000'}">${esc(d.x)}</text>` : '';
+    if (d.t === 'ray') return ln(a, Math.max(w, a.x), a.y, i) + note + dot(a, i, 'a');
+    const b = xy(d.b);
+    if (d.t === 'trend') return ln(a, b.x, b.y, i) + note + dot(a, i, 'a') + dot(b, i, 'b');
+    return `<rect x="${Math.min(a.x,b.x)}" y="${Math.min(a.y,b.y)}" width="${Math.abs(a.x-b.x)}" height="${Math.abs(a.y-b.y)}" class="box" style="${look(d)};fill:${d.c || '#e35d65'}22" data-i="${i}" data-k="m"/>` + note
+      + dot(a, i, 'a') + dot(b, i, 'b') + dot({x:a.x, y:b.y}, i, 'ab') + dot({x:b.x, y:a.y}, i, 'ba');
+  }).join('');
+  if (first) { const f = xy(first); out += `<circle cx="${f.x}" cy="${f.y}" r="7" class="knob"/>`; }
+  bar.hidden = !(draws[key()] || []).includes(sel);
+  $('flat').hidden = !sel || sel.t !== 'trend';
+  const next = w + ',' + ht + out;
+  if (next !== shown) { shown = next; svg.setAttribute('width', w); svg.setAttribute('height', ht); svg.innerHTML = out; }
+})();
+let drag = null;
+svg.addEventListener('pointerdown', e => {
+  const i = e.target.dataset.i;
+  if (i === undefined || mode) return;
+  e.preventDefault();
+  const d = (draws[key()] || [])[i], r = svg.getBoundingClientRect();
+  sel = d; $('dc').value = d.c || '#e35d65'; $('dtc').value = d.tc || '#000000'; $('dx').value = d.x || ''; $('dw').textContent = (d.w || 1) + 'px';
+  drag = {d, k: e.target.dataset.k, r, from: at(e.clientX - r.left, e.clientY - r.top), a: {...d.a}, b: {...d.b}};
+});
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  const {d, k, r, from} = drag, q = at(e.clientX - r.left, e.clientY - r.top);
+  if (k === 'a') d.a = q;
+  else if (k === 'b') d.b = q;
+  else if (k === 'ab') { d.a.l = q.l; d.b.p = q.p; }
+  else if (k === 'ba') { d.b.l = q.l; d.a.p = q.p; }
+  else for (const n of d.b ? ['a','b'] : ['a']) d[n] = {l: drag[n].l + q.l - from.l, p: drag[n].p + q.p - from.p};
+});
+addEventListener('pointerup', () => drag = null);
+addEventListener('pointercancel', () => drag = null);
+$('hline').onclick = () => setMode('hline');
+$('trend').onclick = () => setMode('trend');
+$('rect').onclick = () => setMode('rect');
+$('undo').onclick = () => { (draws[key()] || []).pop(); render(); };
+$('cvd').onclick = () => { cvdOn = !cvdOn; $('cvd').classList.toggle('on', cvdOn); render(); };
+$('cmp').onclick = () => {
+  const show = $('chart2').hidden;
+  $('chart2').hidden = !show;
+  $('cmp').classList.toggle('on', show);
+  if (show && !chart2) {
+    chart2 = LightweightCharts.createChart($('chart2'), {autoSize:true, timeScale:{timeVisible:true}});
+    sync(chart, () => chart2); sync(chart2, () => chart);
+  }
+  if (show) requestAnimationFrame(compare);
+};
+$('gear').onclick = () => { $('set').hidden = !$('set').hidden; };
+$('sym').onchange = $('tf').onchange = () => { setMode(null); render(); };
+$('set').onchange = () => {
+  try { localStorage.setItem('set', JSON.stringify({up:$('up').value, down:$('down').value, back:$('back').value, grid:$('grid').checked, last:$('last').checked, tz:$('tz').value})); } catch {}
+  render();
+};
+let tap = null;
+function doubleTap(e) {
+  if (e.target.closest('svg.draw, #tools')) return;
+  const t = tap; tap = {time:e.timeStamp, x:e.clientX, y:e.clientY};
+  if (mode || !t || e.timeStamp - t.time > 350 || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 30) return;
+  tap = null;
+  const show = !cvdOn && $('chart2').hidden;
+  const view = chart.timeScale().getVisibleLogicalRange();
+  if ($('chart2').hidden === show) $('cmp').click();
+  if (cvdOn !== show) $('cvd').click();
+  chart.timeScale().setVisibleLogicalRange(view);
+}
+$('chart').addEventListener('pointerup', doubleTap, true);
+$('chart2').addEventListener('pointerup', doubleTap, true);
+$('cvd').classList.add('on');
+render();
+$('cmp').click();
+</script>
+</body>
+</html>
